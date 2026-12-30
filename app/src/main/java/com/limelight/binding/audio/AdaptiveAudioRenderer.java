@@ -33,8 +33,8 @@ public final class AdaptiveAudioRenderer implements AudioRenderer {
     }
     private void message() {message(context.getString(R.string.surround_pcm_fallback));}
     private void message(String text) {new Handler(Looper.getMainLooper()).post(()->Toast.makeText(context,text,Toast.LENGTH_LONG).show());}
-    private boolean dolby(boolean eac3) {
-        Ac3AudioRenderer renderer=new Ac3AudioRenderer(context,eac3);
+    private boolean dolby(boolean eac3, boolean optical) {
+        Ac3AudioRenderer renderer=new Ac3AudioRenderer(context,eac3,optical);
         if(renderer.setup(config,rate,packetSamples)==0) {selected=renderer;return true;}
         return false;
     }
@@ -47,19 +47,23 @@ public final class AdaptiveAudioRenderer implements AudioRenderer {
     public int setup(MoonBridge.AudioConfiguration config,int rate,int packetSamples) {
         this.config=config;this.rate=rate;this.packetSamples=packetSamples;
         String format=PreferenceManager.getDefaultSharedPreferences(context).getString("list_audio_output_format","pcm");
-        if((format.equals("eac3") || format.equals("ac3") || format.equals("auto")) && config.channelCount==6 && rate==48000 && Build.VERSION.SDK_INT>=29
-                && (!format.equals("auto") || suitable())) {
-            if(dolby(format.equals("eac3")))return 0;
-            if(format.equals("eac3") && dolby(false)) {message(context.getString(R.string.surround_ac3_setup_fallback));return 0;}
+        boolean optical = format.equals("ac3_optical");
+        boolean eac3 = format.equals("eac3");
+        boolean explicitDolby = optical || eac3 || format.equals("ac3");
+        boolean auto = format.equals("auto");
+        if((explicitDolby || auto) && config.channelCount==6 && rate==48000 && Build.VERSION.SDK_INT>=29
+                && (!auto || suitable())) {
+            if(dolby(eac3,optical))return 0;
+            if(eac3 && dolby(false,false)) {message(context.getString(R.string.surround_ac3_setup_fallback));return 0;}
             message();
-        } else if((format.equals("eac3") || format.equals("ac3")) && config.channelCount!=2)message();
+        } else if(explicitDolby && config.channelCount!=2)message();
         return pcm();
     }
     public void playDecodedAudio(short[] data) {
         if(selected instanceof Ac3AudioRenderer && ((Ac3AudioRenderer)selected).failed()) {
             boolean wasEac3=((Ac3AudioRenderer)selected).isEac3();
             selected.stop();selected.cleanup();
-            if(wasEac3 && dolby(false)) {message(context.getString(R.string.surround_ac3_runtime_fallback));selected.start();}
+            if(wasEac3 && dolby(false,false)) {message(context.getString(R.string.surround_ac3_runtime_fallback));selected.start();}
             else {
                 message();
                 if(pcm()!=0) {Log.e(Ac3Track.TAG,"PCM fallback setup failed");selected=null;return;}

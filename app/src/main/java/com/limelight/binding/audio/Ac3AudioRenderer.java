@@ -1,6 +1,7 @@
 package com.limelight.binding.audio;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.util.Log;
 import com.limelight.nvstream.av.audio.AudioRenderer;
 import com.limelight.nvstream.jni.MoonBridge;
@@ -14,6 +15,8 @@ public final class Ac3AudioRenderer implements AudioRenderer {
     private static class Slot { final short[] pcm=new short[PcmFrameAccumulator.LENGTH]; long first,queued; }
     private final Context context;
     private final boolean eac3;
+    private final boolean optical;
+    private final boolean allowTvManagedRoute;
     private final PcmFrameAccumulator accumulator=new PcmFrameAccumulator();
     private final ArrayBlockingQueue<Slot> ready=new ArrayBlockingQueue<>(1);
     private final ArrayBlockingQueue<Slot> free=new ArrayBlockingQueue<>(3);
@@ -24,8 +27,13 @@ public final class Ac3AudioRenderer implements AudioRenderer {
     private Thread worker;
     private Ac3Track sink;
     private Ac3Encoder encoder;
-    public Ac3AudioRenderer(Context context) {this(context,false);}
-    public Ac3AudioRenderer(Context context,boolean eac3) {this.context=context;this.eac3=eac3;for(int i=0;i<3;i++)free.add(new Slot());}
+    public Ac3AudioRenderer(Context context, boolean eac3, boolean optical) {
+        this.context = context;
+        this.eac3 = eac3;
+        this.optical = optical;
+        allowTvManagedRoute = optical && context.getPackageManager().hasSystemFeature(PackageManager.FEATURE_LEANBACK);
+        for (int i = 0; i < 3; i++) free.add(new Slot());
+    }
     public boolean isEac3(){return eac3;}
     public boolean failed() { return failed; }
     public int setup(MoonBridge.AudioConfiguration config,int rate,int packetSamples) {
@@ -45,6 +53,7 @@ public final class Ac3AudioRenderer implements AudioRenderer {
             running=true;
             worker=new Thread(this::run,"Moonlight-AC3");worker.start();
             Log.i(Ac3Track.TAG,"selected "+(eac3?"EAC3":"AC3")+" 48kHz 640kbit/s 5.1-back; Opus packetSamples="+packetSamples+" encoderPaddingSamples=256");
+            if (optical) Log.i(Ac3Track.TAG, "Optical AC-3 mode; allow TV-managed route=" + allowTvManagedRoute);
             return 0;
         } catch(RuntimeException | LinkageError e) {
             Log.e(Ac3Track.TAG,"Dolby setup failed",e);
@@ -95,7 +104,9 @@ public final class Ac3AudioRenderer implements AudioRenderer {
                             +" droppedPcmPackets="+droppedPcmPackets.get()+" discardedPartialPcmSamples="+accumulator.discardedSamples()+" queuedFrames="+ready.size()+" dropped32msFrames="+dropped.get()+" underruns="+sink.underruns()
                             +" intrinsicFrameMs=32 encoderPaddingMs=5.333 outputLatency=unmeasured");
                         sink.logRoute();
-                        if(!sink.hdmiRouted())throw new IllegalStateException("HDMI/eARC route lost");
+                        if (!sink.isDolbyRoute(optical, allowTvManagedRoute)) {
+                            throw new IllegalStateException(optical ? "Optical/TV audio route lost" : "HDMI/eARC route lost");
+                        }
                     }
                 } finally {free.offer(slot);}
             }

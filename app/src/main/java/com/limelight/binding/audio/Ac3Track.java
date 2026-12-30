@@ -92,10 +92,15 @@ public final class Ac3Track implements AutoCloseable {
         }
         Ac3WriteLoop.writeFully(buffer,writer,CLOCK,150);
     }
-    public boolean hdmiRouted() {
-        if (Build.VERSION.SDK_INT < 23) return false;
-        AudioDeviceInfo d=track.getRoutedDevice();
-        return d!=null && (d.getType()==AudioDeviceInfo.TYPE_HDMI || d.getType()==AudioDeviceInfo.TYPE_HDMI_ARC || d.getType()==AudioDeviceInfo.TYPE_HDMI_EARC);
+    public boolean isDolbyRoute(boolean optical, boolean allowTvManagedRoute) {
+        AudioDeviceInfo device = track.getRoutedDevice();
+        if (device == null) return false;
+        int type = device.getType();
+        if (type == AudioDeviceInfo.TYPE_HDMI || type == AudioDeviceInfo.TYPE_HDMI_ARC
+                || type == AudioDeviceInfo.TYPE_HDMI_EARC) return true;
+        // Some TVs expose the speaker route while managing optical output outside AudioTrack.
+        return (optical && type == AudioDeviceInfo.TYPE_LINE_DIGITAL)
+                || (allowTvManagedRoute && type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER);
     }
     public int underruns() { return Build.VERSION.SDK_INT>=24 ? track.getUnderrunCount():-1; }
     public void close() { Log.i(TAG,"close bytes="+bytesWritten+" underruns="+underruns()); track.pause(); track.flush(); track.release(); }
