@@ -93,6 +93,7 @@ public final class Ac3Track implements AutoCloseable {
         Ac3WriteLoop.writeFully(buffer,writer,CLOCK,150);
     }
     public boolean isDolbyRoute(boolean optical, boolean allowTvManagedRoute) {
+        if (Build.VERSION.SDK_INT < 23) return false;
         AudioDeviceInfo device = track.getRoutedDevice();
         if (device == null) return false;
         int type = device.getType();
